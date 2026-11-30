@@ -283,7 +283,50 @@ export async function extractPdf(pdfjs, data, { onProgress } = {}) {
         onProgress?.(n, doc.numPages);
     }
 
+    repairSpaceGlyphs(pages);
     const info = { title: meta?.info?.Title ?? '', numPages: doc.numPages };
     await doc.destroy();
     return { pages, info };
+}
+
+/**
+ * Some font subsets map their space glyph to another character, so headings read "Stat$Block:$Kaiju" or
+ * "Animated2Objects". Per font, a character that is not a letter and is nearly always printed glued
+ * between words (a real "$" or "2" sits next to digits or spaces) is that font's space.
+ * @param {{items: {str: string, font: string}[]}[]} pages
+ */
+export function repairSpaceGlyphs(pages) {
+    const stats = new Map();
+    for (const page of pages) {
+        for (const item of page.items) {
+            const chars = [...item.str];
+            for (const [index, char] of chars.entries()) {
+                // Only digits and symbols: hyphens, apostrophes and other punctuation belong inside words.
+                if (!/[\p{N}\p{S}#%*@_]/u.test(char) || /[+=<>|~^]/.test(char)) continue;
+                const key = `${item.font}\u0000${char}`;
+                const stat = stats.get(key) ?? { glued: 0, other: 0 };
+                const before = chars[index - 1] ?? '';
+                const after = chars[index + 1] ?? '';
+                // Glued between words: a symbol between letters or punctuation ("Block:$Kaiju", "Rug$" at
+                // the end), a digit only between letters ("Cult2of2Blood"; "(3)" and "3d6" are real digits).
+                const word = /\p{N}/u.test(char) ? c => /\p{L}/u.test(c) : c => /[\p{L}:()'’,.!?-]/u.test(c);
+                if (word(before) && (word(after) || (!after && !/\p{N}/u.test(char)))) stat.glued++;
+                else stat.other++;
+                stats.set(key, stat);
+            }
+        }
+    }
+    const spaces = new Map();
+    for (const [key, { glued, other }] of stats) {
+        if (glued < 3 || glued < (glued + other) * 0.85) continue;
+        const [font, char] = key.split('\u0000');
+        spaces.set(font, [...(spaces.get(font) ?? []), char]);
+    }
+    if (!spaces.size) return;
+    for (const page of pages) {
+        for (const item of page.items) {
+            const chars = spaces.get(item.font);
+            if (chars?.some(c => item.str.includes(c))) item.str = [...item.str].map(c => (chars.includes(c) ? ' ' : c)).join('').trimEnd();
+        }
+    }
 }

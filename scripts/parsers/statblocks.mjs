@@ -33,6 +33,8 @@ const STAT_LINE = /^(?:D?ifficulty|Diff)\b\s*:?\s*(?:\d+|Special)/i;
 /** Tick boxes printed instead of numbers: "HP: O O O", "Stress: ☐ ☐". */
 const PIP = '[O○◯●◉□☐■▢⬜❍0o]';
 const RANGE = `(?:${RANGE_PATTERN})`;
+/** "ATK:" as OCR may read it ("AT 4", "AT! 8"), only its colon (": +2"), or nothing when it was lost. */
+const OCR_ATK = '(?:A[TI1l!][KX!]?\\s*[:;!]?\\s*|[:;]\\s*)?';
 const DAMAGE = '[\\dd+\\-−–\\s]+?\\s*\\(?(?:phy\\w*|mag\\w*|kin\\w*|ene\\w*|stress)\\)?';
 
 /**
@@ -46,6 +48,8 @@ const ADVERSARY_STAT_LINES = [
     /^Major\b\s*:?\s*\d+/i,
     new RegExp(`^(?:HP|Stress)\\s*:?\\s*(?:\\d|${PIP}(?:\\s*${PIP})*\\s*(?:$|\\||(?:HP|Stress)\\b))`, 'i'),
     /^(?:ATK|Attack Modifier)\s*:?\s*[+\-−–]?\s*\d/i,
+    // ATK: +3 | Claws: Very Close | 1d12+2 phy, with "ATK:" misread by OCR ("AT 4 | …") or lost ("+2 | …")
+    new RegExp(`^${OCR_ATK}[+\\-−–]?\\s*\\d+\\s*\\|\\s*[^|]{1,40}?\\s*:?\\s*${RANGE}\\s*\\|\\s*${DAMAGE}`, 'i'),
     // Attack +2 Shock Baton Melee, 2d6+4 mag
     new RegExp(`^Attack\\s*:?\\s*[+\\-−–]\\s*\\d+\\s+.{1,40}?\\s${RANGE}\\s*,\\s*${DAMAGE}`, 'i'),
     /^(?:Experiences?|Exp)\b\s*:?\s*[^\n]*?[+\-−–]\s*\d/i,
@@ -116,6 +120,27 @@ export function matchFeatureStart(lines, index) {
 }
 
 /**
+ * Headings that group features by form ("PASSIVES" / "ACTIONS" / "REACTIONS"), with OCR noise after them
+ * ("ACTIONS _", "PASSIVES I").
+ */
+const FORM_HEADING = /^(passive|action|reaction|evolution)s?(?:\s+[^\s\w]|\s+\w)?\s*$/i;
+/** Small words allowed in lower case inside a feature name. */
+const NAME_PARTICLES = new Set(['a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with']);
+
+/**
+ * Under a form heading, a feature starts with its name and a colon: "Relentless (2): The Valkyrie can…".
+ * The name must look like a title, so sentences with a colon in a description don't split it.
+ */
+function matchHeadedFeature(text) {
+    const match = text.match(/^([^:]{2,60}?)\s*:\s+\S/);
+    if (!match) return null;
+    const words = match[1].trim().split(/\s+/);
+    if (words.length > 8) return null;
+    const title = words.every((w, i) => /^[\p{Lu}(\d]/u.test(w) || (i > 0 && NAME_PARTICLES.has(w)));
+    return title ? { name: cleanText(match[1]), offset: match[0].length - 1 } : null;
+}
+
+/**
  * Split the feature section of a stat block into features.
  * @param {import('../pdf/layout.mjs').Line[]} lines
  * @param {object} options
@@ -124,9 +149,15 @@ export function parseFeatures(lines, { secretQuestions = false } = {}) {
     const features = [];
     const preamble = [];
     let current = null;
+    let headingForm = null;
     for (let i = 0; i < lines.length; i++) {
-        const start = matchFeatureStart(lines, i);
-        if (start) {
+        const heading = lines[i].text.trim().match(FORM_HEADING);
+        if (heading) {
+            headingForm = heading[1].toLowerCase();
+            continue;
+        }
+        const start = matchFeatureStart(lines, i) ?? (headingForm ? { ...matchHeadedFeature(lines[i].text), form: headingForm, lines: 1 } : null);
+        if (start?.name) {
             current = { name: start.name, form: start.form, entries: [] };
             features.push(current);
             const firstLine = lines[i + start.lines - 1];
@@ -333,6 +364,10 @@ function parseAttack(text) {
     // ATK: +3 | Claws: Very Close | 1d12+2 phy
     let match = text.match(
         new RegExp(`ATK\\s*:?\\s*([+\\-−–]?\\s*\\d+)\\s*\\|\\s*(.+?)\\s*:?\\s*${range}\\s*\\|\\s*([\\dd+\\-−\\s]+?)\\s*\\(?(phy\\w*|mag\\w*|kin\\w*|ene\\w*|stress)`, 'i')
+    );
+    // The same with "ATK:" misread by OCR ("AT 4 | Longsword: Melee | 3d10+4 phy") or lost ("+2 | Tusk: …")
+    match ??= text.match(
+        new RegExp(`(?:^|\\n)${OCR_ATK}([+\\-−–]?\\s*\\d+)\\s*\\|\\s*([^|\\n]+?)\\s*:?\\s*${range}\\s*\\|\\s*([\\dd+\\-−\\s]+?)\\s*\\(?(phy\\w*|mag\\w*|kin\\w*|ene\\w*|stress)`, 'i')
     );
     if (match) return { bonus: parseSigned(match[1]), name: cleanText(match[2]), range: toRange(match[3]), damage: parseDamage(match[4]), damageType: damageTypeOf(match[5]) };
     // Attack +2 Shock Baton Melee, 2d6+4 mag

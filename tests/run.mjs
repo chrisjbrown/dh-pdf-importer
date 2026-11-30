@@ -46,8 +46,9 @@ const EXPECTED = {
     // in the name heading ("SCRAWNY GNOLLS (1/HP)")
     '@SRC/EE_HeartbeatGnolls_StatBlocksOnly_v1.pdf': { adversary: 16, environment: 3, journal: 1, attacks: 16, withFeatures: 16, hordeDamage: 1 },
     // Text drawn twice (glyph by glyph and as whole strings), stat lines repeated on every page, a setting
-    // tag after the type ("Tier 1 Leader (Umbra-Touched)") and the damage type wrapped onto its own line
-    '@SRC/Age-of-Umbra-Adversaries.pdf': { adversary: 30, journal: 1, attacks: 30, withHp: 30, withStress: 30, withFeatures: 30, hordeDamage: 4 },
+    // tag after the type ("Tier 1 Leader (Umbra-Touched)") and the damage type wrapped onto its own line.
+    // Every adversary is printed twice: the originals and "Modified Adversaries" for standard play
+    '@SRC/Age-of-Umbra-Adversaries.pdf': { adversary: 30, journal: 1, attacks: 30, withHp: 30, withStress: 30, withFeatures: 30, hordeDamage: 4, versions: 15 },
     '@SRC/PlaytestV03_Fist.pdf::images': { images: true, adversary: 8, attacks: 8, ocrEntries: 8 },
     // Weapon and armour tables with all four tiers stacked in one cell ("Tier 1: d8+2 phy" / "Tier 2: …")
     // and names wrapping beside them; stat blocks without colons ("Difficulty 14 Thresholds 10/17 HP 5",
@@ -57,6 +58,10 @@ const EXPECTED = {
     // a page number between the two footers, numbered obstacles with a hanging indent and pregenerated
     // characters whose names are set in a capitals-only display font
     '@SRC/Dying-Spire-Adventure-NOV_23_26.pdf': { adversary: 5, environment: 1, journal: 1, attacks: 5, withHp: 5, withStress: 5, withFeatures: 5, withThresholds: 4, orderedLists: 1 },
+    // Stat blocks and ancestry cards drawn as outlines (no text layer, read with OCR at 288 dpi), features
+    // grouped under PASSIVES / ACTIONS / REACTIONS, ancestry cards in two columns under a centred title, and
+    // heading fonts that map their space glyph to "$" or "2"
+    '@SRC/Archibalds_Almanac_of_Adversaries_v1.1-2.pdf::images': { images: true, adversary: 286, environment: 23, ancestry: 6, journal: 1, attacks: 286, withFeatures: 286, withHp: 286, withStress: 286, hordeDamage: 16 },
     '@SRC/COTBR_Book_Pages.pdf': { weapon: 48, secondary: 20, armor: 8, adversary: 11, environment: 10, journal: 1, attacks: 11, withHp: 11, withStress: 11, withFeatures: 11, hordeDamage: 1 }
 };
 
@@ -85,7 +90,7 @@ for (const [file, { ocr, recover, images, ...expected }] of Object.entries(EXPEC
     let unresolved = 0;
     if (recover) unresolved = (await recoverGlyphs(extracted.pages, async regions => ocrRegionsNode(full, regions))).remaining;
     const result = parseDocument(extracted, { fileName: path.basename(name) });
-    const actual = { noText: result.warnings.includes('noText') ? 1 : 0, unresolved };
+    const actual = { noText: result.warnings.includes('noText') ? 1 : 0, unresolved, versions: result.versions.length };
     for (const e of result.entries) {
         actual[e.kind] = (actual[e.kind] ?? 0) + 1;
         if (e.attack) actual.attacks = (actual.attacks ?? 0) + 1;

@@ -62,6 +62,22 @@
         </div>
         {{/if}}
 
+        {{#if versions}}
+        <div class="dhpi-notice dhpi-notice-versions">
+            <i class="fa-solid fa-code-compare" inert></i>
+            <div>
+                <strong>{{localize "DHPI.Versions.title" count=versions.count}}</strong>
+                <p>{{localize "DHPI.Versions.hint"}}</p>
+                <div class="dhpi-ocr-controls dhpi-version-choices">
+                    {{#each versions.choices}}
+                    <button type="button" data-action="keepVersion" data-version="{{label}}" aria-pressed="{{active}}" {{#if active}}class="active"{{/if}}>{{localize "DHPI.Versions.only" version=label}}</button>
+                    {{/each}}
+                    <button type="button" data-action="keepVersion" data-version="" aria-pressed="{{versions.all}}" {{#if versions.all}}class="active"{{/if}}>{{localize "DHPI.Versions.all"}}</button>
+                </div>
+            </div>
+        </div>
+        {{/if}}
+
         {{#if glyphs.offer}}
         <div class="dhpi-notice dhpi-notice-ocr">
             <i class="fa-solid fa-circle-question" inert></i>
@@ -167,6 +183,7 @@
                         <div class="dhpi-card-title">
                             <input type="text" class="dhpi-name" data-rename="{{id}}" value="{{name}}" aria-label="{{localize "DHPI.Name"}}">
                             <div class="dhpi-subtitle">{{subtitle}}</div>
+                            {{#if version}}<div class="dhpi-version" data-tooltip="{{localize "DHPI.Versions.badge"}}"><i class="fa-solid fa-code-compare" inert></i> {{version}}</div>{{/if}}
                         </div>
                         {{#if ocr}}<span class="dhpi-page dhpi-ocr-badge" data-tooltip="{{localize "DHPI.OCR.badge"}}"><i class="fa-solid fa-eye" inert></i> OCR</span>{{/if}}
                         {{#if page}}<span class="dhpi-page" data-tooltip="{{localize "DHPI.PageHint"}}">p. {{page}}</span>{{/if}}

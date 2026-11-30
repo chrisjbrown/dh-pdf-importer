@@ -2,6 +2,7 @@ import { extractPdf, loadFoundryPdfjs } from '../pdf/extract.mjs';
 import { ocrImageRegions, ocrPages, ocrRegions } from '../pdf/ocr.mjs';
 import { PRIVATE_USE, collectMissingGlyphs, recoverGlyphs } from '../pdf/glyphs.mjs';
 import { parseDocument } from '../parsers/index.mjs';
+import { keepVersion, nameVersions, sharedVersions } from '../parsers/versions.mjs';
 import { attributionFor } from '../builders.mjs';
 import { FOLDER_MODES, documentNameFor, domainsUsed, folderPath, importEntries, missingDomains, uploadPdf } from '../importer.mjs';
 import { SYSTEM_PACK, collectCandidates, linkText, matchGroup, normalize } from '../linker.mjs';
@@ -115,6 +116,7 @@ export default class PdfImporter extends HandlebarsApplicationMixin(ApplicationV
             runOcr: PdfImporter.#onRunOcr,
             recoverGlyphs: PdfImporter.#onRecoverGlyphs,
             findImageText: PdfImporter.#onFindImageText,
+            keepVersion: PdfImporter.#onKeepVersion,
             import: PdfImporter.#onImport
         }
     };
@@ -145,6 +147,7 @@ export default class PdfImporter extends HandlebarsApplicationMixin(ApplicationV
         context.warnings = this.#documentWarnings();
         context.ocr = this.#ocrContext();
         context.glyphs = this.#glyphContext();
+        context.versions = this.#versionContext();
         // Domains of The New Unknown and similar games are added to the system's homebrew domains on import.
         const newDomains = missingDomains(domainsUsed(entries.filter(e => e.selected)));
         context.newDomains = newDomains.length ? newDomains.join(', ') : '';
@@ -303,6 +306,25 @@ export default class PdfImporter extends HandlebarsApplicationMixin(ApplicationV
         return { missing, recovered: this.glyphsRecovered ?? 0, offer: missing > 0 };
     }
 
+    /** Entries printed in several versions, and which version to keep of each. */
+    #versionContext() {
+        const groups = this.result.versions ?? [];
+        if (!groups.length) return null;
+        const entries = this.result.entries;
+        const byId = new Map(entries.map(e => [e.id, e]));
+        const kept = groups.map(g => g.ids.map(id => byId.get(id)).filter(e => e?.selected));
+        // A choice is active when every group that has that version keeps only it.
+        const choices = sharedVersions(groups, entries).map(label => ({
+            label,
+            active: groups.every((g, i) => !g.ids.some(id => byId.get(id)?.version === label) || (kept[i].length === 1 && kept[i][0].version === label))
+        }));
+        return {
+            count: groups.length,
+            choices,
+            all: kept.every((list, i) => list.length === groups[i].ids.length)
+        };
+    }
+
     #documentWarnings() {
         const warnings = [];
         // Image-only pages are offered for OCR in their own notice (see #ocrContext).
@@ -323,6 +345,7 @@ export default class PdfImporter extends HandlebarsApplicationMixin(ApplicationV
             page: attribution.page,
             warnings: entry.warnings ?? [],
             ocr: !!entry.ocr,
+            version: entry.version ?? null,
             searchText: `${entry.name} ${entry.kind} ${entry.type ?? ''}`.toLowerCase()
         };
         const rangeLabel = range => (range ? game.i18n.localize(`DAGGERHEART.CONFIG.Range.${range}.name`) : '');
@@ -701,6 +724,11 @@ export default class PdfImporter extends HandlebarsApplicationMixin(ApplicationV
         this.render();
     }
 
+    static #onKeepVersion(_event, target) {
+        keepVersion(this.result.versions ?? [], this.result.entries, target.dataset.version || null);
+        this.render();
+    }
+
     static #onToggleGroup(_event, target) {
         const kind = target.closest('.dhpi-group').dataset.kind;
         for (const entry of this.result.entries.filter(e => e.kind === kind)) entry.selected = target.checked;
@@ -847,7 +875,8 @@ export default class PdfImporter extends HandlebarsApplicationMixin(ApplicationV
         this.progress = { label: game.i18n.localize('DHPI.Progress.importing'), value: 0, total: selected.length };
         await this.render();
 
-        const { created, failed } = await importEntries(selected, {
+        // Several versions of one entry imported together get their version in the name.
+        const { created, failed } = await importEntries(nameVersions(selected), {
             attribution: this.attribution,
             destinations: this.destinations,
             folders: this.folders,

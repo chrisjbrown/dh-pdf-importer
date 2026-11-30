@@ -181,15 +181,22 @@
             "recoveredTitle": "{count} missing characters were recovered via OCR",
             "recoveredHint": "These characters were read from the rendered page because the PDF has no text for them. This is reliable for clear text, but check numbers and dice in the affected features."
         },
+        "Versions": {
+            "title": "{count} entries are printed in more than one version",
+            "hint": "Some names appear more than once, for example original stat blocks and versions balanced for standard play. Each card shows where its version appears. Choose which version to import, or tick the cards yourself. When several versions of one entry are imported, each gets its version added to its name.",
+            "only": "Only {version}",
+            "all": "Keep all versions",
+            "badge": "This entry is printed in more than one version; this is where this version appears"
+        },
         "Images": {
             "offerTitle": "Stat blocks printed as pictures?",
-            "offerHint": "Some PDFs paste stat blocks or tables into the page as images, so their text can't be read. This looks for such images and reads them with OCR. Scanning takes a few seconds per page on image-heavy PDFs.",
+            "offerHint": "Some PDFs paste stat blocks or tables into the page as images, or draw their text as shapes, so it can't be read. This looks for such images and blocks of shapes and reads them with OCR. Scanning takes a few seconds per page on image-heavy PDFs.",
             "run": "Find text in images",
             "scanning": "Looking for images…",
             "scanPage": "Looking for images on page {value} of {total}…",
-            "region": "Recognising image {value} of {total}…",
-            "done": "Read text in {regions} images on {pages} pages; {found} entries now come from recognised text.",
-            "none": "No images with readable text were found."
+            "region": "Recognising picture {value} of {total}…",
+            "done": "Read text in {regions} pictures on {pages} pages; {found} entries now come from recognised text.",
+            "none": "No images or shapes with readable text were found."
         },
         "FeaturesFolder": "Features",
         "Options": {

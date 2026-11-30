@@ -22,6 +22,7 @@ The review screen shows a card for each entry, grouped by type. You can:
 
 - import everything (the default) or untick the entries you don't want. You can also select or deselect a whole group, or everything shown under the current filter or search
 - rename entries, or mark a weapon as secondary, before importing
+- choose which version to import when a PDF prints an entry more than once (for example original stat blocks and a "Modified Adversaries" section balanced for standard play). Each card shows the section its version comes from, and versions imported together get it added to their names
 - edit the **attribution**: source, artist and page offset. These are guessed from the PDF's metadata, file name, credits and printed page numbers
 - choose where each document type goes: a world folder named after the source, or any unlocked compendium
 
@@ -47,7 +48,7 @@ Every imported document gets `system.attribution` (source, printed page and arti
 
 Pages that contain only images (scans, browser "print to PDF" of an image) are listed in the preview with a **Recognise text (OCR)** button. You can edit the list of pages first, for example to skip covers or maps. OCR runs in the browser with [tesseract.js](https://github.com/naptha/tesseract.js). Its engine and English data (about 15 MB) are downloaded from cdn.jsdelivr.net the first time and cached by the browser, so this needs internet access.
 
-Some PDFs have a normal text layer but paste their stat blocks in as pictures. **Find text in images** looks for such images and reads only those with OCR. It skips small images, artwork without readable text, and background images that the page's own text is printed on. The recognised text is merged into the page, so the stat blocks are parsed like any other. Finding the images means scanning every page, which takes a few seconds per page on image-heavy PDFs, so this only runs when you click it.
+Some PDFs have a normal text layer but paste their stat blocks in as pictures, or draw their text as shapes (outlines) instead of with a font. **Find text in images** looks for such images and blocks of shapes and reads only those with OCR. It skips small images, artwork without readable text, and background images that the page's own text is printed on. The recognised text is merged into the page, so the stat blocks are parsed like any other. Finding the images means scanning every page, which takes a few seconds per page on image-heavy PDFs, so this only runs when you click it.
 
 OCR is less accurate than reading text from the PDF. Once it has been used, the preview says so, and each entry from an OCR page is marked **OCR**. Check names, stats and dice before importing. Clean digital scans work well; photographed or low-resolution pages produce misread words.
 

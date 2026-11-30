@@ -7,6 +7,7 @@ import { parseEquipment } from './equipment.mjs';
 import { parseJournal } from './journal.mjs';
 import { parseOptions } from './options.mjs';
 import { parseStatBlocks } from './statblocks.mjs';
+import { findVersions } from './versions.mjs';
 
 /**
  * @param {{pages: import('../pdf/extract.mjs').PageText[], info: object}} extracted
@@ -34,6 +35,8 @@ export function parseDocument(extracted, { fileName = '' } = {}) {
 
     const attribution = guessAttribution(extracted.info, fileName, lines, pageOffset);
     const journal = parseJournal(lines, bodySize, entries, attribution.source || 'Imported PDF');
+    // Entries printed in several versions, labelled by the journal section each appears in.
+    const versions = findVersions(entries, journal?.pages ?? []);
     if (journal) {
         journal.id = 'journal';
         entries.push(journal);
@@ -44,6 +47,7 @@ export function parseDocument(extracted, { fileName = '' } = {}) {
         warnings,
         emptyPages,
         ocrPages: [...ocrPages],
+        versions,
         attribution,
         lines,
         bodySize

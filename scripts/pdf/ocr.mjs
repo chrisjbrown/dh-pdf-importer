@@ -12,6 +12,12 @@ export const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/di
 /** Render scale relative to PDF units (72 dpi): 3 gives about 216 dpi, which tesseract reads well. */
 const RENDER_SCALE = 3;
 const MAX_CANVAS_SIDE = 5000;
+/**
+ * Page segmentation with automatic layout analysis, as the tesseract CLI does by default. tesseract.js
+ * defaults to a single uniform block of text, which drops lines in a larger font (the name heading of a
+ * stat block).
+ */
+const AUTO_LAYOUT = '3';
 
 /**
  * Correct misreadings that matter for game data: in dice the digit 1 is often read as "i", "l" or "|"
@@ -123,7 +129,8 @@ export function joinPhrases(phrases) {
             near.right = Math.max(near.right, phrase.right);
         } else merged.push({ ...phrase });
     }
-    return merged.map(p => ({
+    // Fragments without a letter or digit ("%%", "~") are specks of artwork read as text.
+    return merged.filter(p => /[\p{L}\p{N}]/u.test(p.str)).map(p => ({
         str: p.str,
         x: p.x,
         y: p.y,
@@ -162,6 +169,7 @@ export async function ocrPages(pdfjs, data, pageNumbers, { onProgress } = {}) {
     onProgress?.('loading', 0, pageNumbers.length);
     const Tesseract = await loadTesseract();
     const worker = await Tesseract.createWorker('eng');
+    await worker.setParameters({ tessedit_pageseg_mode: AUTO_LAYOUT });
     const bytes = new Uint8Array(data).slice();
     const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, verbosity: 0 }).promise;
     const results = new Map();
@@ -266,7 +274,7 @@ export async function ocrRegions(pdfjs, data, regions, { onProgress } = {}) {
  * @returns {Promise<Map<number, {items: object[], regions: object[]}>>}  Recognised text by page
  */
 export async function ocrImageRegions(pdfjs, data, pages, { onProgress } = {}) {
-    const { findImageRegions, isMeaningfulText, regionsToRecognise, withoutDuplicates } = await import('./images.mjs');
+    const { OUTLINE_SCALE, findPictureRegions, isMeaningfulText, regionsToRecognise, withoutDuplicates } = await import('./images.mjs');
     const doc = await pdfjs.getDocument({ data: new Uint8Array(data).slice(), isEvalSupported: false, verbosity: 0 }).promise;
     const results = new Map();
     let worker = null;
@@ -276,7 +284,7 @@ export async function ocrImageRegions(pdfjs, data, pages, { onProgress } = {}) {
         const withText = pages.filter(p => p.items.some(i => i.str.trim() && !i.ocr));
         for (const [done, page] of withText.entries()) {
             onProgress?.('scan', done, withText.length);
-            const regions = regionsToRecognise(page, await findImageRegions(pdfjs, await doc.getPage(page.number)));
+            const regions = regionsToRecognise(page, await findPictureRegions(pdfjs, await doc.getPage(page.number)));
             if (regions.length) candidates.push({ number: page.number, regions });
         }
         const total = candidates.reduce((n, c) => n + c.regions.length, 0);
@@ -285,10 +293,15 @@ export async function ocrImageRegions(pdfjs, data, pages, { onProgress } = {}) {
         onProgress?.('loading', 0, total);
         const Tesseract = await loadTesseract();
         worker = await Tesseract.createWorker('eng');
+        await worker.setParameters({ tessedit_pageseg_mode: AUTO_LAYOUT });
         let done = 0;
         for (const { number, regions } of candidates) {
             const page = await doc.getPage(number);
-            const viewport = page.getViewport({ scale: RENDER_SCALE });
+            // Outlined text is often set very small; it is read at a higher resolution (see OUTLINE_SCALE).
+            const base = page.getViewport({ scale: 1 });
+            const wanted = regions.some(r => r.outlines) ? OUTLINE_SCALE : RENDER_SCALE;
+            const scale = Math.min(wanted, MAX_CANVAS_SIDE / Math.max(base.width, base.height));
+            const viewport = page.getViewport({ scale });
             const canvas = document.createElement('canvas');
             canvas.width = Math.ceil(viewport.width);
             canvas.height = Math.ceil(viewport.height);
@@ -298,15 +311,23 @@ export async function ocrImageRegions(pdfjs, data, pages, { onProgress } = {}) {
             await page.render({ canvasContext: context, viewport }).promise;
             for (const region of regions) {
                 onProgress?.('region', done++, total);
+                // Crop with a white border: tesseract reads text touching the image edge poorly.
+                const border = 24;
+                const sw = Math.max(1, Math.round(region.w * scale));
+                const sh = Math.max(1, Math.round(region.h * scale));
                 const crop = document.createElement('canvas');
-                crop.width = Math.max(1, Math.round(region.w * RENDER_SCALE));
-                crop.height = Math.max(1, Math.round(region.h * RENDER_SCALE));
-                crop.getContext('2d').drawImage(canvas, Math.round(region.x * RENDER_SCALE), Math.round(region.y * RENDER_SCALE), crop.width, crop.height, 0, 0, crop.width, crop.height);
+                crop.width = sw + border * 2;
+                crop.height = sh + border * 2;
+                const c = crop.getContext('2d');
+                c.fillStyle = '#fff';
+                c.fillRect(0, 0, crop.width, crop.height);
+                c.drawImage(canvas, Math.round(region.x * scale), Math.round(region.y * scale), sw, sh, border, border, sw, sh);
                 const { data: result } = await worker.recognize(crop, {}, { text: false, tsv: true });
                 const pageText = pages.find(p => p.number === number);
                 const items = withoutDuplicates(
                     pageText,
-                    ocrLinesToItems(parseTsv(result.tsv ?? ''), RENDER_SCALE).map(i => ({ ...i, x: i.x + region.x, y: i.y + region.y }))
+                    ocrLinesToItems(parseTsv(result.tsv ?? ''), scale).map(i => ({ ...i, x: i.x + region.x - border / scale, y: i.y + region.y - border / scale })),
+                    results.get(number)?.items
                 );
                 if (!isMeaningfulText(items)) continue;
                 const entry = results.get(number) ?? { items: [], regions: [] };

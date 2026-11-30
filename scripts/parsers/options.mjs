@@ -266,17 +266,25 @@ function parseEntrySections(lines, bodySize, sectionRe, kind) {
         const sectionSize = line.size;
         // Entry headings are smaller than the section heading but clearly larger than body text.
         const entryHeading = l => isHeading(l, bodySize, 1.2) && l.size < sectionSize * 0.85 && !/^(?:community|ancestry) features?$/i.test(headingText(l));
+        // A title centred over two columns of cards is read after the left column: lines of the same page
+        // printed below the title belong to the section too.
+        const before = [];
+        for (let j = index - 1; j >= 0 && lines[j].page === line.page && lines[j].y > line.y; j--) before.unshift(lines[j]);
+        const entries = [];
         let entry = null;
-        for (let i = index + 1; i < lines.length; i++) {
-            const l = lines[i];
+        for (const l of [...before, ...lines.slice(index + 1)]) {
             if (l.size >= sectionSize * 0.85 && isHeading(l, bodySize, 1.6)) break;
             if (entryHeading(l)) {
                 entry = { line: l, lines: [] };
-                results.push(entry);
+                entries.push(entry);
             } else entry?.lines.push(l);
         }
+        // Captions set like entry headings (artist credits under card art) have no text of their own.
+        const built = entries.map(({ line: heading, lines: body }) => buildEntry(kind, heading, body, bodySize));
+        const real = built.filter(e => e.features.length || e.description.replace(/<[^>]+>/g, '').trim().length >= 20);
+        results.push(...(real.length ? real : built));
     });
-    return results.map(({ line, lines: body }) => buildEntry(kind, line, body, bodySize));
+    return results;
 }
 
 function buildEntry(kind, heading, body, bodySize) {
@@ -288,7 +296,8 @@ function buildEntry(kind, heading, body, bodySize) {
     const featureLines = (firstFeature >= 0 ? lines.slice(firstFeature) : []).filter(l => !/FEATURES?$/.test(normalized(l)));
     const entry = {
         kind,
-        name: formatName(headingText(heading)),
+        // Cards print the kind as a tag beside the name: "ILLUMI ANCESTRY".
+        name: formatName(headingText(heading)).replace(new RegExp(`\\s+${kind}$`, 'i'), '') || formatName(headingText(heading)),
         page: heading.page,
         description: toHtml(intro).html,
         features: collectFeatures(featureLines, bodySize),
