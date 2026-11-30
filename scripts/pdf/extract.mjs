@@ -29,6 +29,7 @@ let pdfjsPromise = null;
 
 import { MISSING_GLYPH, PRIVATE_USE, applyKnownGlyphs, resolveGlyphs } from './glyphs.mjs';
 import { joinPhrases } from './ocr.mjs';
+import { applyTransform, readPath } from './paths.mjs';
 
 export { MISSING_GLYPH };
 
@@ -71,11 +72,11 @@ async function drawnPips(pdfjs, page, items) {
         if (fn === OPS.save) stack.push(ctm);
         else if (fn === OPS.restore) ctm = stack.pop() ?? ctm;
         else if (fn === OPS.transform) ctm = Util.transform(ctm, args);
-        else if (fn === OPS.constructPath && paint.has(ops.fnArray[i + 1])) {
-            const bounds = pathBounds(OPS, args);
-            if (!bounds) continue;
+        else if (fn === OPS.constructPath) {
+            const { paint: painter, bounds } = readPath(OPS, ops, i);
+            if (!paint.has(painter) || !bounds) continue;
             const [minX, maxX, minY, maxY] = bounds;
-            const corners = [[minX, minY], [maxX, maxY], [minX, maxY], [maxX, minY]].map(p => Util.applyTransform(p, ctm));
+            const corners = [[minX, minY], [maxX, maxY], [minX, maxY], [maxX, minY]].map(p => applyTransform(p, ctm));
             const xs = corners.map(c => c[0]);
             const ys = corners.map(c => c[1]);
             shapes.push({ x: Math.min(...xs) - vx0, top: vy1 - Math.max(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) });
@@ -99,33 +100,6 @@ async function drawnPips(pdfjs, page, items) {
         }
     }
     return pips;
-}
-
-/**
- * Bounds of a constructPath operation as [minX, maxX, minY, maxY], from its own coordinates: the bounds
- * pdf.js reports leave out curves, so circles come out with no size.
- */
-function pathBounds(OPS, [subOps, coords]) {
-    const size = { [OPS.moveTo]: 2, [OPS.lineTo]: 2, [OPS.curveTo]: 6, [OPS.curveTo2]: 4, [OPS.curveTo3]: 4, [OPS.rectangle]: 4 };
-    const xs = [];
-    const ys = [];
-    let j = 0;
-    for (const op of subOps ?? []) {
-        const n = size[op] ?? 0;
-        const values = coords.slice(j, j + n);
-        j += n;
-        if (op === OPS.rectangle) {
-            const [x, y, w, h] = values;
-            xs.push(x, x + w);
-            ys.push(y, y + h);
-        } else {
-            for (let k = 0; k < values.length; k += 2) {
-                xs.push(values[k]);
-                ys.push(values[k + 1]);
-            }
-        }
-    }
-    return xs.length ? [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)] : null;
 }
 
 /**
@@ -204,7 +178,9 @@ export function loadFoundryPdfjs() {
  */
 export async function extractPdf(pdfjs, data, { onProgress } = {}) {
     const bytes = data instanceof Uint8Array && data.constructor === Uint8Array ? data : new Uint8Array(data);
-    const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, verbosity: 0 }).promise;
+    // Font names (for bold/italic and font-specific glyph tables) only reach the main thread with
+    // fontExtraProperties since pdf.js 5.
+    const doc = await pdfjs.getDocument({ data: bytes, isEvalSupported: false, fontExtraProperties: true, verbosity: 0 }).promise;
     const meta = await doc.getMetadata().catch(() => null);
     const pages = [];
     const fontNames = new Map();
@@ -285,7 +261,7 @@ export async function extractPdf(pdfjs, data, { onProgress } = {}) {
 
     repairSpaceGlyphs(pages);
     const info = { title: meta?.info?.Title ?? '', numPages: doc.numPages };
-    await doc.destroy();
+    await doc.loadingTask.destroy();
     return { pages, info };
 }
 

@@ -108,7 +108,7 @@ export async function applyNodeImageOcr(file, extracted, pdfjs, only = null) {
         }
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
-        await doc.destroy();
+        await doc.loadingTask.destroy();
     }
     return added;
 }

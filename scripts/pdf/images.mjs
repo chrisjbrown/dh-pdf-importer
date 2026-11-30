@@ -2,6 +2,7 @@
  * Finds pictures of text inside pages that otherwise have a text layer, such as stat blocks pasted into
  * a PDF as images. Those regions can then be read with OCR and merged into the page's text.
  */
+import { applyTransform, readPath } from './paths.mjs';
 
 /** Ignore images smaller than this (in PDF units), they are icons or decoration. */
 const MIN_WIDTH = 120;
@@ -39,7 +40,7 @@ export async function findPictureRegions(pdfjs, page) {
     const fills = new Set([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke]);
     // Page box of a rectangle given by two corners in the current transformation.
     const box = (ctm, x0, y0, x1, y1) => {
-        const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(p => Util.applyTransform(p, ctm));
+        const corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(p => applyTransform(p, ctm));
         const xs = corners.map(c => c[0]);
         const ys = corners.map(c => c[1]);
         const left = Math.min(...xs) - vx0;
@@ -51,6 +52,9 @@ export async function findPictureRegions(pdfjs, page) {
     const regions = [];
     const glyphs = [];
     let path = null;
+    const addGlyph = p => {
+        if (p && p.w <= MAX_GLYPH_SIZE && p.h <= MAX_GLYPH_SIZE && p.w + p.h > 0.5) glyphs.push(p);
+    };
     for (let i = 0; i < ops.fnArray.length; i++) {
         const fn = ops.fnArray[i];
         if (fn === OPS.save) stack.push(ctm);
@@ -61,12 +65,17 @@ export async function findPictureRegions(pdfjs, page) {
             const r = box(ctm, 0, 0, 1, 1);
             if (r.w >= MIN_WIDTH && r.h >= MIN_HEIGHT) regions.push(r);
         } else if (fn === OPS.constructPath) {
-            // pdf.js 4 passes [ops, coordinates, [minX, maxX, minY, maxY]]; curves don't extend the
-            // bounds, but every glyph outline starts with a moveTo, which is close enough.
-            const minMax = ops.argsArray[i]?.[2];
-            path = minMax?.length === 4 && Number.isFinite(minMax[0]) ? box(ctm, minMax[0], minMax[2], minMax[1], minMax[3]) : null;
+            // pdf.js 4 leaves curves out of these bounds, but every glyph outline starts with a moveTo,
+            // which is close enough.
+            const { paint: painter, minMax, inline } = readPath(OPS, ops, i);
+            path = minMax && Number.isFinite(minMax[0]) ? box(ctm, minMax[0], minMax[2], minMax[1], minMax[3]) : null;
+            // pdf.js 5+ paints the path in the same operation.
+            if (inline) {
+                if (fills.has(painter)) addGlyph(path);
+                path = null;
+            }
         } else if (fills.has(fn)) {
-            if (path && path.w <= MAX_GLYPH_SIZE && path.h <= MAX_GLYPH_SIZE && path.w + path.h > 0.5) glyphs.push(path);
+            addGlyph(path);
             path = null;
         } else if (fn !== OPS.endPath) path = null;
     }

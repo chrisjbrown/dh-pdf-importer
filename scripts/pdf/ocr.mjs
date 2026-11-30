@@ -195,7 +195,7 @@ export async function ocrPages(pdfjs, data, pageNumbers, { onProgress } = {}) {
         onProgress?.('page', pageNumbers.length, pageNumbers.length);
     } finally {
         await worker.terminate();
-        await doc.destroy();
+        await doc.loadingTask.destroy();
     }
     return results;
 }
@@ -257,7 +257,7 @@ export async function ocrRegions(pdfjs, data, regions, { onProgress } = {}) {
         onProgress?.('region', regions.length, regions.length);
     } finally {
         await worker.terminate();
-        await doc.destroy();
+        await doc.loadingTask.destroy();
     }
     return texts;
 }
@@ -341,7 +341,7 @@ export async function ocrImageRegions(pdfjs, data, pages, { onProgress } = {}) {
         onProgress?.('region', total, total);
     } finally {
         await worker?.terminate();
-        await doc.destroy();
+        await doc.loadingTask.destroy();
     }
     return results;
 }
