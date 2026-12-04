@@ -54,6 +54,35 @@ const itemTop = item => item.y - item.size * 0.8;
 const itemBottom = item => item.y + item.size * 0.25;
 
 /**
+ * The median gap between consecutive items on the same row, or 0 when there are none (PDFs that place
+ * whole lines as one item). Only gaps that could be word spaces count: not the candidate gutter itself,
+ * and nothing wider than 1.5 times the body size (tab stops, sub-columns).
+ * @param {object[]} solid  Items with visible text
+ * @param {{start: number, end: number}} gutter
+ * @param {number} bodySize
+ * @returns {number}
+ */
+function typicalWordGap(solid, gutter, bodySize) {
+    const rows = [];
+    for (const item of solid.toSorted((a, b) => a.y - b.y || a.x - b.x)) {
+        const row = rows.at(-1);
+        if (row && Math.abs(item.y - row[0].y) < Math.min(item.size, row[0].size) * 0.5) row.push(item);
+        else rows.push([item]);
+    }
+    const gaps = [];
+    for (const row of rows) {
+        row.sort((a, b) => a.x - b.x);
+        for (let i = 1; i < row.length; i++) {
+            const end = row[i - 1].x + row[i - 1].w;
+            const gap = row[i].x - end;
+            const crossesGutter = end <= gutter.start + 0.5 && row[i].x >= gutter.end - 0.5;
+            if (gap > 0 && gap < bodySize * 1.5 && !crossesGutter) gaps.push(gap);
+        }
+    }
+    return gaps.length ? median(gaps) : 0;
+}
+
+/**
  * Split a region at its widest vertical gutter.
  * @returns {object[][]|null}  [left, right] or null when the region is a single column
  */
@@ -67,6 +96,10 @@ function splitColumns(items, bodySize) {
     const gaps = findGaps(solid.map(i => [i.x, i.x + i.w])).filter(g => g.size >= Math.max(3, bodySize * 0.4));
     if (!gaps.length) return null;
     const gap = gaps.reduce((a, b) => (b.size > a.size ? b : a));
+    // Justified monospaced text puts every word on a fixed grid, so ordinary word gaps line up down the
+    // page like a gutter. A real gutter is clearly wider than the space between words.
+    const wordGap = typicalWordGap(solid, gap, bodySize);
+    if (wordGap && gap.size <= wordGap * 1.5) return null;
     const cut = (gap.start + gap.end) / 2;
     const left = items.filter(i => i.x + i.w / 2 < cut);
     const right = items.filter(i => i.x + i.w / 2 >= cut);

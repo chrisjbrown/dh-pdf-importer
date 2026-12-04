@@ -72,6 +72,7 @@ The parser doesn't depend on Foundry and runs in Node, using the pdf.js build th
 
 ```sh
 node tests/run.mjs [dir]            # regression test against the sample supplements (OCR cases need pdftoppm + tesseract)
+node --test tests/unit/             # unit tests for layout and journal rendering (no PDFs needed)
 node tests/parse.mjs file.pdf       # summary of everything recognised
 node tests/dump.mjs file.pdf [page] # laid out lines, for debugging layout issues
 # add --ocr to dump.mjs, parse.mjs or preview.mjs to OCR image-only pages with the tesseract CLI,
