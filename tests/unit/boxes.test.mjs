@@ -19,7 +19,7 @@ test('a filled box around three lines is a text box and its lines point to it', 
 });
 
 test('a stroked box around a single line is a text box', () => {
-    const items = textLines([['Read this aloud.', 100]]);
+    const items = textLines([['The doors creak open and a cold wind blows.', 100]]);
     const { lines } = layoutDocument([page(items, 1, [shape(70, 88, 300, 20, null, '#cc0000')])]);
     assert.equal(lines[0].box?.stroke, '#cc0000');
 });
@@ -40,7 +40,7 @@ test('page-sized backgrounds and empty decorative bars are not boxes', () => {
 });
 
 test('nested shapes keep only the outermost box', () => {
-    const items = textLines([['Line one', 100], ['Line two', 112], ['Line three', 124]]);
+    const items = textLines([['The first line of the box', 100], ['and the second one', 112], ['and then the third', 124]]);
     const shapes = [shape(70, 88, 300, 44, '#f4cccc'), shape(75, 105, 290, 25, '#ffeeee')];
     const { lines } = layoutDocument([page(items, 1, shapes)]);
     assert.deepEqual(lines.map(l => l.box?.id), ['1:0', '1:0', '1:0']);
@@ -50,4 +50,12 @@ test('line colour is the dominant item colour', () => {
     const items = [item('Read', 80, 100, { color: '#cc0000' }), item('this aloud', 110, 100, { color: '#cc0000' }), item('x', 175, 100, { color: '#000000' })];
     const { lines } = layoutDocument([page(items)]);
     assert.equal(lines[0].color, '#cc0000');
+});
+
+test('boxes holding only labels or numbers are not text boxes', () => {
+    // Dying Spire's HP trackers and character sheet cells: shaded, several lines, but no prose.
+    const items = textLines([['Creature #3', 100], ['HP: O Stress: O', 112], ['Creature #4', 124], ['HP: O Stress: O', 136]]);
+    const shapes = [shape(70, 88, 300, 56, '#eeeeee')];
+    const lines = layoutDocument([page(items, 1, shapes)]).lines;
+    assert.deepEqual(findTextBoxes(page(items, 1, shapes), lines, 10), []);
 });

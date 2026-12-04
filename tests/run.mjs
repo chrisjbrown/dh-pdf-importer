@@ -76,6 +76,11 @@ const JOURNAL_CHECKS = {
             'Touchstones: The Wild Beyond the Witchlight, Ocean’s 11 Series, James Bond, Now You See Me',
             'Curio’s Conjured Carnival — a dimension-hopping fair — appears in Varrisgate, settling neatly into the space reserved for it in the city.',
             'The projection glitches. “Details and gear are on the way.” Then it vanishes.'
+        ],
+        readAloud: [
+            'Varrisgate is a city of spectacle, where magic and industry thrive side by side.',
+            'A shadowy figure flickers to life in the middle of your hideout.',
+            'A small arcane rift splits open above your table.'
         ]
     }
 };
@@ -137,6 +142,8 @@ for (const [file, { ocr, recover, images, ...expected }] of Object.entries(EXPEC
         if (e.secondary) actual.secondary = (actual.secondary ?? 0) + 1;
         if (e.ocr && e.kind !== 'journal') actual.ocrEntries = (actual.ocrEntries ?? 0) + 1;
         if (e.kind === 'journal') actual.tables = e.pages.reduce((n, p) => n + (p.html.match(/<table>/g) ?? []).length, 0);
+        if (e.kind === 'journal') actual.readAloud = e.pages.reduce((n, p) => n + (p.html.match(/class="dhpi-read-aloud"/g) ?? []).length, 0);
+        if (e.kind === 'journal') actual.sidebars = e.pages.reduce((n, p) => n + (p.html.match(/class="dhpi-sidebar"/g) ?? []).length, 0);
         if (e.warnings?.some(w => w.includes('[?]'))) actual.missingGlyphs = (actual.missingGlyphs ?? 0) + 1;
         buildDocument(e, { attribution: result.attribution });
     }

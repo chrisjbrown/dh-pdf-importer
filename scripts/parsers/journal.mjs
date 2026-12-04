@@ -129,6 +129,27 @@ export function parseJournal(lines, bodySize, entries, title) {
     let buffer = [];
     const linked = new Set();
 
+    const accent = accentColor(lines, bodySize);
+    let lastBox = null;
+    /** The last few lines of running text before lines[index] on its page: where a read-aloud cue would be. */
+    const textBefore = index => {
+        const parts = [];
+        for (let k = index - 1; k >= 0 && parts.length < 3; k--) {
+            const prev = lines[k];
+            if (prev.box || prev.page !== lines[index].page || consumed.has(prev) || inRegion(prev)) break;
+            parts.unshift(cleanText(prev.text));
+        }
+        return parts.join(' ');
+    };
+    /** A box's lines as HTML; a title (larger or bold) stays inside the box as a bold line. */
+    const renderBox = group => {
+        if (!group.length) return '';
+        const [first, ...rest] = group;
+        const title = cleanText(first.text).length < 80 && (first.size >= bodySize * 1.15 || first.bold);
+        if (!title) return renderWithTables(group.map(l => ({ runs: l.runs, line: l })));
+        return `<p><strong>${escapeHtml(cleanText(first.text))}</strong></p>${renderWithTables(rest.map(l => ({ runs: l.runs, line: l })))}`;
+    };
+
     const flush = () => {
         if (!buffer.length) return;
         page ??= { name: title, html: '', firstPage: buffer[0].line?.page ?? 1 };
@@ -154,9 +175,25 @@ export function parseJournal(lines, bodySize, entries, title) {
             continue;
         }
 
+        if (line.box) {
+            // A shaded or outlined box: read-aloud text when a cue leads into it, otherwise a sidebar.
+            const start = i;
+            const group = [line];
+            while (lines[i + 1]?.box?.id === line.box.id && !consumed.has(lines[i + 1]) && !inRegion(lines[i + 1])) group.push(lines[++i]);
+            flush();
+            page ??= { name: title, html: '', firstPage: line.page };
+            if (!pages.includes(page)) pages.push(page);
+            const firstIsCue = isReadAloudCue(cleanText(line.text)) && cleanText(line.text).length < 40;
+            // A passage that runs on into a box on the next page, painted the same way.
+            const continues = lastBox?.kind === 'readAloud' && lastBox.end === start - 1 && lastBox.fill === line.box.fill && lastBox.stroke === line.box.stroke;
+            const kind = firstIsCue || continues || isReadAloudCue(textBefore(start)) ? 'readAloud' : 'sidebar';
+            page.html += boxHtml(kind, renderBox(firstIsCue ? group.slice(1) : group), accent);
+            lastBox = { kind, end: i, fill: line.box.fill, stroke: line.box.stroke };
+            continue;
+        }
+
         const text = cleanText(line.text);
-        // Lines in a box belong to the box (see below), titles included.
-        const level = line.box ? null : headingLevel(line, bodySize, lines[i + 1], lines[i - 1]);
+        const level = headingLevel(line, bodySize, lines[i + 1], lines[i - 1]);
         if (level === 'page') {
             // Collect a heading that wraps over several lines.
             const parts = [asPrinted(line, text.replace(/^[■●•▪◆►›»]\s*/u, ''))];
@@ -196,6 +233,61 @@ export function parseJournal(lines, bodySize, entries, title) {
         name: title,
         page: kept[0].firstPage,
         pages: kept.map(p => ({ name: p.name.slice(0, 120), html: p.html, page: p.firstPage })),
+        accent,
         warnings: []
     };
+}
+
+/**
+ * Does a passage end with a cue to read the next text out ("Read this aloud to your players:", "… by reading
+ * the following text aloud:")? Only its last sentence counts; a sentence ending in a colon may name the
+ * reading in other words ("Read this when players first see Curio:").
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function isReadAloudCue(text) {
+    const sentence = text.split(/(?<=[.!?])\s+/).at(-1) ?? '';
+    if (/\bread\b.{0,40}\baloud\b|^read[- ]aloud\b|\bread or share\b|\bread the following\b|\bboxed text\b/i.test(sentence)) return true;
+    return /:$/.test(sentence.trim()) && /\bread(?:ing)?\b.{0,40}\b(?:aloud|out|this|the following)\b/i.test(sentence);
+}
+
+/** Black, white and greys: the spread between the strongest and weakest channel is small. */
+const isGrey = hex => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    return Math.max(r, g, b) - Math.min(r, g, b) < 40;
+};
+
+const mostCommon = colors => {
+    const counts = new Map();
+    for (const color of colors) if (color && !isGrey(color)) counts.set(color, (counts.get(color) ?? 0) + 1);
+    return [...counts.entries()].reduce((best, entry) => (!best || entry[1] > best[1] ? entry : best), null)?.[0] ?? null;
+};
+
+/**
+ * The book's accent colour for boxes: the most common colour of box outlines, else of text inside boxes,
+ * else of headings. Greys don't count. Null when the book has none.
+ * @param {import('../pdf/layout.mjs').Line[]} lines
+ * @param {number} bodySize
+ * @returns {string|null}
+ */
+export function accentColor(lines, bodySize) {
+    const boxed = lines.filter(l => l.box);
+    return (
+        mostCommon(boxed.map(l => l.box.stroke)) ??
+        mostCommon(boxed.map(l => l.color)) ??
+        mostCommon(lines.filter((l, i) => !l.box && headingLevel(l, bodySize, lines[i + 1], lines[i - 1])).map(l => l.color))
+    );
+}
+
+/**
+ * A read-aloud or sidebar box. Foundry shows a blockquote even without this module's styles.
+ * @param {'readAloud'|'sidebar'} kind
+ * @param {string} inner
+ * @param {string|null} accent
+ * @returns {string}
+ */
+export function boxHtml(kind, inner, accent) {
+    const cls = kind === 'readAloud' ? 'dhpi-read-aloud' : 'dhpi-sidebar';
+    const style = accent && /^#[0-9a-f]{6}$/.test(accent) ? ` style="--dhpi-accent: ${accent}"` : '';
+    return `<blockquote class="${cls}"${style}>${inner}</blockquote>`;
 }

@@ -27,7 +27,8 @@ const contains = (outer, inner) =>
 
 /**
  * The shapes of a page that are text boxes: smaller than the page, holding two or more lines (or one, when
- * outlined), and not inside another text box.
+ * outlined) with some prose in them, and not inside another text box. Shaded labels and numbers (HP
+ * trackers, character sheet cells) are not text boxes.
  * @param {import('./extract.mjs').PageText} page
  * @param {import('./layout.mjs').Line[]} lines  The page's lines
  * @param {number} _bodySize
@@ -36,8 +37,9 @@ const contains = (outer, inner) =>
 export function findTextBoxes(page, lines, _bodySize) {
     const candidates = (page.boxes ?? []).filter(s => {
         if (s.w >= page.width * 0.95 && s.h >= page.height * 0.9) return false;
-        const count = lines.filter(l => inside(l, s)).length;
-        return count >= 2 || (count === 1 && s.stroke);
+        const held = lines.filter(l => inside(l, s));
+        const prose = held.map(l => l.text).join(' ').match(/\b\p{Ll}{3,}\b/gu)?.length ?? 0;
+        return prose >= 4 && (held.length >= 2 || (held.length === 1 && s.stroke));
     });
     return candidates
         .filter(s => !candidates.some(outer => contains(outer, s)))
