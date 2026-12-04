@@ -85,6 +85,31 @@ const CAPS_ONLY_FONTS = /Eveleth|Bebas|Trajan/i;
 const asPrinted = (line, text) => (CAPS_ONLY_FONTS.test(line.font ?? '') ? text.toUpperCase() : text);
 
 /**
+ * How a line works as a heading, from its size relative to body text: 'page' starts a journal page, 2-4 are
+ * heading levels within it (4 is a bold line at body size standing on its own), null is not a heading.
+ * @param {import('../pdf/layout.mjs').Line} line
+ * @param {number} bodySize
+ * @param {import('../pdf/layout.mjs').Line} [next]  The line after it
+ * @param {import('../pdf/layout.mjs').Line} [prev]  The line before it
+ * @returns {'page'|2|3|4|null}
+ */
+export function headingLevel(line, bodySize, next, prev) {
+    const text = cleanText(line.text);
+    if (text.length >= 80 || !/\p{L}/u.test(text)) return null;
+    if (line.size >= bodySize * 1.45) return 'page';
+    // Large numbers (a character sheet's Evasion, a difficulty scale) are values, not headings.
+    if (/[.,;]$/.test(text)) return null;
+    if (line.size >= bodySize * 1.35) return 2;
+    if (line.size >= bodySize * 1.15) return 3;
+    if (line.size < bodySize * 0.95 || !line.bold || /^[^:]{0,29}:/.test(text) || next?.bold) return null;
+    // A bullet, or a bold line whose sentence carries on ("… by channeling" / "her magic …"), is body text.
+    if (/^[•●▪◦■►›*-]\s/u.test(text) || /^\p{Ll}/u.test(cleanText(next?.text ?? ''))) return null;
+    // A bold word that ends the sentence above ("… they are" / "HOMEFREE!") is emphasis, not a heading.
+    const runOn = prev && prev.page === line.page && prev.block === line.block && !/[.!?:”"]$/.test(prev.text.trim());
+    return runOn ? null : 4;
+}
+
+/**
  * @param {import('../pdf/layout.mjs').Line[]} lines
  * @param {number} bodySize
  * @param {object[]} entries      Parsed entries, used to skip and link their source text
@@ -99,8 +124,6 @@ export function parseJournal(lines, bodySize, entries, title) {
     const inRegion = line =>
         regions.find(e => e.region.page === line.page && line.y >= e.region.top && line.y <= e.region.bottom);
 
-    const pageBreakSize = bodySize * 1.45;
-    const subheadingSize = bodySize * 1.15;
     const pages = [];
     let page = null;
     let buffer = [];
@@ -132,7 +155,9 @@ export function parseJournal(lines, bodySize, entries, title) {
         }
 
         const text = cleanText(line.text);
-        if (line.size >= pageBreakSize && text.length < 80 && /\p{L}/u.test(text)) {
+        // Lines in a box belong to the box (see below), titles included.
+        const level = line.box ? null : headingLevel(line, bodySize, lines[i + 1], lines[i - 1]);
+        if (level === 'page') {
             // Collect a heading that wraps over several lines.
             const parts = [asPrinted(line, text.replace(/^[■●•▪◆►›»]\s*/u, ''))];
             while (lines[i + 1] && Math.abs(lines[i + 1].size - line.size) < 0.5 && lines[i + 1].page === line.page && !consumed.has(lines[i + 1])) {
@@ -153,12 +178,11 @@ export function parseJournal(lines, bodySize, entries, title) {
             }
             continue;
         }
-        // Large numbers (a character sheet's Evasion, a difficulty scale) are values, not headings.
-        if (line.size >= subheadingSize && text.length < 80 && !/[.,;]$/.test(text) && /\p{L}/u.test(text)) {
+        if (level) {
             flush();
             page ??= { name: title, html: '', firstPage: line.page };
             if (!pages.includes(page)) pages.push(page);
-            page.html += `<h3>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</h3>`;
+            page.html += `<h${level}>${escapeHtml(text)}</h${level}>`;
             continue;
         }
         buffer.push({ runs: line.runs, line });
