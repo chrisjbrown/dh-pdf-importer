@@ -6,6 +6,8 @@
  * assembled into lines. Each line keeps its formatting runs so parsers can produce rich HTML.
  */
 
+import { boxOf, findTextBoxes } from './boxes.mjs';
+
 /**
  * @typedef {object} Run
  * @property {string} text
@@ -26,6 +28,8 @@
  * @property {boolean} italic    The whole line is italic
  * @property {boolean} bold      The whole line is bold
  * @property {number} block      Id of the layout region the line belongs to
+ * @property {string|null} color Dominant text colour ("#rrggbb"), if known
+ * @property {import('./boxes.mjs').TextBox|null} box  The shaded or outlined box the line is in
  */
 
 const median = values => {
@@ -234,10 +238,12 @@ function buildLines(items, page, block) {
         const solid = parts.filter(p => p.str.trim());
         const sizes = new Map();
         const fonts = new Map();
+        const colors = new Map();
         for (const p of solid) {
             const size = Math.round(p.size * 10) / 10;
             sizes.set(size, (sizes.get(size) ?? 0) + p.str.length);
             fonts.set(p.font, (fonts.get(p.font) ?? 0) + p.str.length);
+            colors.set(p.color ?? null, (colors.get(p.color ?? null) ?? 0) + p.str.length);
         }
         const top = key => [...key.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
         const visible = normalized.filter(r => r.text.trim());
@@ -251,6 +257,8 @@ function buildLines(items, page, block) {
             y: row.y,
             size: top(sizes),
             font: top(fonts),
+            color: top(colors),
+            box: null,
             italic: visible.every(r => r.italic),
             bold: visible.every(r => r.bold),
             // Recognised by OCR: sizes are estimates and there is no font information.
@@ -274,7 +282,10 @@ export function layoutDocument(pages) {
     let block = 0;
     const pageLines = pages.map(page => {
         const leaves = xyCut(page.items, bodySize);
-        return leaves.flatMap(leaf => buildLines(leaf, page.number, block++));
+        const lines = leaves.flatMap(leaf => buildLines(leaf, page.number, block++));
+        const boxes = findTextBoxes(page, lines, bodySize);
+        for (const line of lines) line.box = boxOf(line, boxes);
+        return lines;
     });
 
     // Text repeated on many pages (running titles, watermarks, page numbers) is noise.
