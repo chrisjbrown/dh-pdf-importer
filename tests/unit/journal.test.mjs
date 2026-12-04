@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accentColor, boxHtml, headingLevel, isReadAloudCue, parseJournal } from '../../scripts/parsers/journal.mjs';
+import { accentColor, boxHtml, headingLevel, isReadAloudCue, parseJournal, readAloudRun } from '../../scripts/parsers/journal.mjs';
 
 const line = (text, size, bold = false, extra = {}) => ({
     text, runs: [{ text, bold, italic: false }], size, bold, italic: false, page: 5, x: 72, y: 100, right: 72 + text.length * 6, block: 1, box: null, color: null, font: 'Courier', ...extra
@@ -116,4 +116,43 @@ test('accent colour comes from box outlines, then boxed text, then headings, ign
 test('boxHtml leaves the style out without an accent', () => {
     assert.equal(boxHtml('readAloud', '<p>x</p>', null), '<blockquote class="dhpi-read-aloud"><p>x</p></blockquote>');
     assert.equal(boxHtml('sidebar', '<p>x</p>', '#cc0000'), '<blockquote class="dhpi-sidebar" style="--dhpi-accent: #cc0000"><p>x</p></blockquote>');
+});
+
+const BODY = { color: '#000000', font: 'Courier', x: 72, size: 10 };
+const cueLine = line('Read the following text aloud:', 10, false, { color: '#000000' });
+const plainLine = (text, extra = {}) => line(text, 10, false, { color: '#000000', ...extra });
+
+test('italic lines after a cue form a read-aloud passage that ends at body text', () => {
+    const italic = text => plainLine(text, { italic: true, runs: [{ text, bold: false, italic: true }] });
+    const lines = [cueLine, italic('The wind howls through'), italic('the broken windows'), italic('of the old mill.'), plainLine('Ask the players what they do.')];
+    assert.equal(readAloudRun(lines, 1, BODY), 3);
+});
+
+test('colour, font or indent also set a passage apart', () => {
+    assert.equal(readAloudRun([cueLine, plainLine('A red line', { color: '#cc0000' }), plainLine('another red line', { color: '#cc0000' }), plainLine('Body.')], 1, BODY), 2);
+    assert.equal(readAloudRun([cueLine, plainLine('A serif line', { font: 'ABCDEF+Georgia' }), plainLine('Body.')], 1, BODY), 1);
+    assert.equal(readAloudRun([cueLine, plainLine('Indented one', { x: 84 }), plainLine('indented two', { x: 84 }), plainLine('Body.')], 1, BODY), 2);
+});
+
+test('cue followed by body-style text produces no read-aloud', () => {
+    assert.equal(readAloudRun([cueLine, plainLine('Ask the players'), plainLine('what they do.')], 1, BODY), 0);
+    // A paragraph's first-line indent alone is not a passage.
+    assert.equal(readAloudRun([cueLine, plainLine('Then the doors open', { x: 84 }), plainLine('and the guards rush in.')], 1, BODY), 0);
+    const html = journalHtml([cueLine, plainLine('Ask the players what'), plainLine('they do next.'), plainLine('Then move on.')].map((l, i) => ({ ...l, y: 100 + i * 12, block: 1 })));
+    assert.equal(count(html, 'dhpi-read-aloud'), 0, html);
+});
+
+test('a passage stops at a heading, a box line or a consumed line', () => {
+    const red = (text, extra = {}) => plainLine(text, { color: '#cc0000', ...extra });
+    assert.equal(readAloudRun([cueLine, red('One'), red('THE NEXT PART', { size: 14, bold: true }), red('Two')], 1, BODY), 1);
+    assert.equal(readAloudRun([cueLine, red('One'), red('Two', { box: { id: '1:0' } })], 1, BODY), 1);
+    const consumedLine = red('Two');
+    assert.equal(readAloudRun([cueLine, red('One'), consumedLine], 1, BODY, l => l === consumedLine), 1);
+});
+
+test('an unboxed read-aloud passage after a cue becomes a read-aloud box', () => {
+    const italic = text => plainLine(text, { italic: true, runs: [{ text, bold: false, italic: true }] });
+    const html = journalHtml([plainLine('Some body text to set the body style.'), plainLine('More body text in the same style.'), cueLine, italic('The wind howls through'), italic('the broken windows.'), plainLine('Ask the players what they do.')]
+        .map((l, i) => ({ ...l, y: 100 + i * 12, block: 1 })));
+    assert.match(html, /Read the following text aloud:<\/p><blockquote class="dhpi-read-aloud"><p><em>The wind howls through the broken windows.<\/em><\/p><\/blockquote><p>Ask the players/, html);
 });

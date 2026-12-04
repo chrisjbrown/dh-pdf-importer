@@ -130,6 +130,8 @@ export function parseJournal(lines, bodySize, entries, title) {
     const linked = new Set();
 
     const accent = accentColor(lines, bodySize);
+    const body = bodyStyle(lines, bodySize);
+    const isConsumed = line => consumed.has(line) || !!inRegion(line);
     let lastBox = null;
     /** The last few lines of running text before lines[index] on its page: where a read-aloud cue would be. */
     const textBefore = index => {
@@ -223,6 +225,17 @@ export function parseJournal(lines, bodySize, entries, title) {
             continue;
         }
         buffer.push({ runs: line.runs, line });
+        // Read-aloud text that isn't boxed but is set apart (italic, coloured, another font, indented) after a cue.
+        if (lines[i + 1] && !lines[i + 1].box && isReadAloudCue(textBefore(i + 1))) {
+            const run = readAloudRun(lines, i + 1, { ...body, x: line.x }, isConsumed);
+            if (run) {
+                flush();
+                const passage = lines.slice(i + 1, i + 1 + run);
+                page.html += boxHtml('readAloud', renderWithTables(passage.map(l => ({ runs: l.runs, line: l }))), accent);
+                i += run;
+                lastBox = { kind: 'readAloud', end: i, fill: null, stroke: null };
+            }
+        }
     }
     flush();
 
@@ -236,6 +249,52 @@ export function parseJournal(lines, bodySize, entries, title) {
         accent,
         warnings: []
     };
+}
+
+/** A font name without its subset prefix: "MBIBOZ+Barlow-Regular" -> "Barlow-Regular". */
+const baseFont = font => (font ?? '').replace(/^[A-Z]{6}\+/, '');
+
+/**
+ * The style of body text: the most common colour and font among lines at body size.
+ * @returns {{color: string|null, font: string, size: number}}
+ */
+function bodyStyle(lines, bodySize) {
+    const colors = new Map();
+    const fonts = new Map();
+    for (const line of lines) {
+        if (Math.abs(line.size - bodySize) > 0.5) continue;
+        const weight = line.text.length;
+        colors.set(line.color ?? null, (colors.get(line.color ?? null) ?? 0) + weight);
+        fonts.set(baseFont(line.font), (fonts.get(baseFont(line.font)) ?? 0) + weight);
+    }
+    const top = map => [...map.entries()].reduce((best, entry) => (!best || entry[1] > best[1] ? entry : best), null)?.[0];
+    return { color: top(colors) ?? null, font: top(fonts) ?? '', size: bodySize };
+}
+
+/**
+ * How many lines from lines[start] form a read-aloud passage that isn't boxed: lines set apart from body
+ * text (italic, another colour, another font, or indented past the cue). The passage ends at the first line
+ * that is back in body style, boxed, a heading, or imported as an entry. Indentation alone needs two lines,
+ * so a paragraph's first-line indent doesn't count. 0 when nothing after the cue is set apart.
+ * @param {import('../pdf/layout.mjs').Line[]} lines
+ * @param {number} start
+ * @param {{color: string|null, font: string, x: number, size: number}} body  Body text style; x is the cue's
+ * @param {(line: object) => boolean} [isConsumed]
+ * @returns {number}
+ */
+export function readAloudRun(lines, start, body, isConsumed = () => false) {
+    let count = 0;
+    let styled = false;
+    for (let k = start; k < lines.length; k++) {
+        const line = lines[k];
+        if (line.box || isConsumed(line) || headingLevel(line, body.size, lines[k + 1], lines[k - 1])) break;
+        const restyled = line.italic || (line.color && body.color && line.color !== body.color) || (line.font && body.font && baseFont(line.font) !== body.font);
+        const indented = line.x >= body.x + line.size * 0.9;
+        if (!restyled && !indented) break;
+        styled ||= restyled;
+        count++;
+    }
+    return styled || count >= 2 ? count : 0;
 }
 
 /**

@@ -68,7 +68,8 @@ const EXPECTED = {
 };
 
 // Text that must come out of the journal whole and in order. readAloud phrases must also sit inside a
-// read-aloud box.
+// read-aloud box. Both samples here box their read-aloud text; none of the samples checked so far has an
+// unboxed passage (cue line, then italic or coloured text), which is covered by tests/unit/journal.test.mjs.
 const JOURNAL_CHECKS = {
     '@SRC/VAULTBREAKERS_-CURIOS-CONJURED-CARNIVAL.pdf': {
         phrases: [
