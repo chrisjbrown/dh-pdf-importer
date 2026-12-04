@@ -92,11 +92,11 @@ export function readGraphics(pdfjs, ops, view) {
         else if (fn === OPS.setStrokeColorN) state = { ...state, stroke: null };
         else if (fn === OPS.beginText) lineMatrix = IDENTITY;
         else if (fn === OPS.setTextMatrix) lineMatrix = matrixArg(args) ?? lineMatrix;
-        else if (fn === OPS.moveText) moveText(Number(args[0]) || 0, Number(args[1]) || 0);
-        else if (fn === OPS.setLeading) leading = Number(args[0]) || 0;
+        else if (fn === OPS.moveText) moveText(Number(args?.[0]) || 0, Number(args?.[1]) || 0);
+        else if (fn === OPS.setLeading) leading = Number(args?.[0]) || 0;
         else if (fn === OPS.setLeadingMoveText) {
-            leading = -(Number(args[1]) || 0);
-            moveText(Number(args[0]) || 0, Number(args[1]) || 0);
+            leading = -(Number(args?.[1]) || 0);
+            moveText(Number(args?.[0]) || 0, Number(args?.[1]) || 0);
         } else if (fn === OPS.nextLine) moveText(0, -leading);
         else if (shows.has(fn)) {
             if (fn === OPS.nextLineShowText || fn === OPS.nextLineSetSpacingShowText) moveText(0, -leading);

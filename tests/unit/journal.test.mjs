@@ -131,7 +131,7 @@ test('italic lines after a cue form a read-aloud passage that ends at body text'
 test('colour, font or indent also set a passage apart', () => {
     assert.equal(readAloudRun([cueLine, plainLine('A red line', { color: '#cc0000' }), plainLine('another red line', { color: '#cc0000' }), plainLine('Body.')], 1, BODY), 2);
     assert.equal(readAloudRun([cueLine, plainLine('A serif line', { font: 'ABCDEF+Georgia' }), plainLine('Body.')], 1, BODY), 1);
-    assert.equal(readAloudRun([cueLine, plainLine('Indented one', { x: 84 }), plainLine('indented two', { x: 84 }), plainLine('Body.')], 1, BODY), 2);
+    assert.equal(readAloudRun([cueLine, plainLine('Indented one', { x: 84, y: 112 }), plainLine('indented two', { x: 84, y: 124 }), plainLine('Body.', { y: 136 })], 1, BODY), 2);
 });
 
 test('cue followed by body-style text produces no read-aloud', () => {

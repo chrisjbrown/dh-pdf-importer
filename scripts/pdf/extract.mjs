@@ -192,12 +192,14 @@ export async function extractPdf(pdfjs, data, { onProgress } = {}) {
         // The operator list gives text colours and shaded boxes, and building it transfers font names to the
         // main thread. Formatting detection is best effort: without it there are no colours or boxes.
         let ops = null;
+        let graphics = { shapes: [], origins: [] };
         try {
             ops = await page.getOperatorList();
+            graphics = readGraphics(pdfjs, ops, page.view);
         } catch {
             /* formatting detection is best effort */
         }
-        const { shapes, origins } = ops ? readGraphics(pdfjs, ops, page.view) : { shapes: [], origins: [] };
+        const { shapes, origins } = graphics;
         // Font ids are document wide: only look up fonts this page introduces.
         if (content.items.some(i => i.fontName && !fontNames.has(i.fontName))) {
             for (const item of content.items) {

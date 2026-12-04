@@ -22,6 +22,11 @@ const TOLERANCE = 2;
 const inside = (line, s) =>
     line.x >= s.x - TOLERANCE && line.right <= s.x + s.w + TOLERANCE && line.y >= s.top + line.size * 0.3 && line.y <= s.top + s.h + TOLERANCE;
 
+/** Table row striping: a fill-only shape with a twin of the same width and height stacked close above or below. */
+const isStripe = (s, shapes) =>
+    !s.stroke &&
+    shapes.some(t => t !== s && !t.stroke && Math.abs(t.x - s.x) <= 2 && Math.abs(t.w - s.w) <= 2 && Math.abs(t.h - s.h) <= 2 && Math.abs(t.top - s.top) <= s.h * 3);
+
 const contains = (outer, inner) =>
     inner !== outer && inner.x >= outer.x - TOLERANCE && inner.top >= outer.top - TOLERANCE && inner.x + inner.w <= outer.x + outer.w + TOLERANCE && inner.top + inner.h <= outer.top + outer.h + TOLERANCE;
 
@@ -35,11 +40,15 @@ const contains = (outer, inner) =>
  * @returns {TextBox[]}
  */
 export function findTextBoxes(page, lines, _bodySize) {
-    const candidates = (page.boxes ?? []).filter(s => {
+    const shapes = page.boxes ?? [];
+    const candidates = shapes.filter(s => {
         if (s.w >= page.width * 0.95 && s.h >= page.height * 0.9) return false;
+        if (isStripe(s, shapes)) return false;
         const held = lines.filter(l => inside(l, s));
         const prose = held.map(l => l.text).join(' ').match(/\b\p{Ll}{3,}\b/gu)?.length ?? 0;
-        return prose >= 4 && (held.length >= 2 || (held.length === 1 && s.stroke));
+        // Rows, not lines: the cells of one table row are separate lines.
+        const rows = new Set(held.map(l => Math.round(l.y))).size;
+        return prose >= 4 && (rows >= 2 || (held.length >= 1 && s.stroke));
     });
     return candidates
         .filter(s => !candidates.some(outer => contains(outer, s)))

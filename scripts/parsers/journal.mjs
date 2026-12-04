@@ -132,6 +132,20 @@ export function parseJournal(lines, bodySize, entries, title) {
     const accent = accentColor(lines, bodySize);
     const body = bodyStyle(lines, bodySize);
     const isConsumed = line => consumed.has(line) || !!inRegion(line);
+    // A bold cell in a table's header row is not a heading: it is part of the grid that the run of short lines
+    // around it forms (tables are read column by column, so the run reaches back and forth).
+    const short = l => l && !l.box && !isConsumed(l) && cleanText(l.text).length <= 40;
+    const inTable = index => {
+        let from = index;
+        let to = index;
+        while (short(lines[from - 1]) && lines[from - 1].page === lines[index].page && index - from < 100) from--;
+        while (short(lines[to + 1]) && lines[to + 1].page === lines[index].page && to - index < 100) to++;
+        if (to - from + 1 < 9) return false;
+        const run = lines.slice(from, to + 1).map(l => ({ runs: l.runs, line: l }));
+        const table = tableHtml(run);
+        const entry = run[index - from];
+        return !!table && !table.before.includes(entry) && !table.after.includes(entry);
+    };
     let lastBox = null;
     /** The last few lines of running text before lines[index] on its page: where a read-aloud cue would be. */
     const textBefore = index => {
@@ -186,16 +200,19 @@ export function parseJournal(lines, bodySize, entries, title) {
             page ??= { name: title, html: '', firstPage: line.page };
             if (!pages.includes(page)) pages.push(page);
             const firstIsCue = isReadAloudCue(cleanText(line.text)) && cleanText(line.text).length < 40;
-            // A passage that runs on into a box on the next page, painted the same way.
-            const continues = lastBox?.kind === 'readAloud' && lastBox.end === start - 1 && lastBox.fill === line.box.fill && lastBox.stroke === line.box.stroke;
+            // A passage that runs on into a box at the top of the next page or column, painted the same way.
+            const continues =
+                lastBox?.kind === 'readAloud' && lastBox.end === start - 1 && lastBox.fill === line.box.fill && lastBox.stroke === line.box.stroke &&
+                (line.page !== lastBox.page || line.y < lastBox.y);
             const kind = firstIsCue || continues || isReadAloudCue(textBefore(start)) ? 'readAloud' : 'sidebar';
             page.html += boxHtml(kind, renderBox(firstIsCue ? group.slice(1) : group), accent);
-            lastBox = { kind, end: i, fill: line.box.fill, stroke: line.box.stroke };
+            lastBox = { kind, end: i, fill: line.box.fill, stroke: line.box.stroke, page: lines[i].page, y: lines[i].y };
             continue;
         }
 
         const text = cleanText(line.text);
-        const level = headingLevel(line, bodySize, lines[i + 1], lines[i - 1]);
+        let level = headingLevel(line, bodySize, lines[i + 1], lines[i - 1]);
+        if (level && level !== 'page' && inTable(i)) level = null;
         if (level === 'page') {
             // Collect a heading that wraps over several lines.
             const parts = [asPrinted(line, text.replace(/^[■●•▪◆►›»]\s*/u, ''))];
@@ -233,7 +250,7 @@ export function parseJournal(lines, bodySize, entries, title) {
                 const passage = lines.slice(i + 1, i + 1 + run);
                 page.html += boxHtml('readAloud', renderWithTables(passage.map(l => ({ runs: l.runs, line: l }))), accent);
                 i += run;
-                lastBox = { kind: 'readAloud', end: i, fill: null, stroke: null };
+                lastBox = { kind: 'readAloud', end: i, fill: null, stroke: null, page: lines[i].page, y: lines[i].y };
             }
         }
     }
@@ -275,7 +292,7 @@ function bodyStyle(lines, bodySize) {
  * How many lines from lines[start] form a read-aloud passage that isn't boxed: lines set apart from body
  * text (italic, another colour, another font, or indented past the cue). The passage ends at the first line
  * that is back in body style, boxed, a heading, or imported as an entry. Indentation alone needs two lines,
- * so a paragraph's first-line indent doesn't count. 0 when nothing after the cue is set apart.
+ * so a paragraph's first-line indent doesn't count, and only within the cue's column. 0 when nothing after the cue is set apart.
  * @param {import('../pdf/layout.mjs').Line[]} lines
  * @param {number} start
  * @param {{color: string|null, font: string, x: number, size: number}} body  Body text style; x is the cue's
@@ -289,7 +306,10 @@ export function readAloudRun(lines, start, body, isConsumed = () => false) {
         const line = lines[k];
         if (line.box || isConsumed(line) || headingLevel(line, body.size, lines[k + 1], lines[k - 1])) break;
         const restyled = line.italic || (line.color && body.color && line.color !== body.color) || (line.font && body.font && baseFont(line.font) !== body.font);
-        const indented = line.x >= body.x + line.size * 0.9;
+        // Indentation only counts further down the cue's own column: the next column's text isn't indented.
+        const prev = lines[k - 1];
+        const sameColumn = line.page === prev.page && line.y > prev.y;
+        const indented = sameColumn && line.x >= body.x + line.size * 0.9 && line.x - body.x < line.size * 6;
         if (!restyled && !indented) break;
         styled ||= restyled;
         count++;
